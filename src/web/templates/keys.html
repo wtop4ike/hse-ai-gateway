@@ -1,0 +1,34 @@
+{% extends "admin.html" %}
+{% block title %}Ключи{% endblock %}
+{% block content %}
+<h1>Ключи</h1>
+<form method="post"><button>Выпустить ключ</button></form>
+{% if issued_key %}<p>Скопируйте ключ <code>{{ issued_key }}</code></p>{% endif %}
+{% for key, row in keys.items() %}
+<form method="post" action="/admin/keys/{{ record_id(key) }}" class="key">
+  <strong>…{{ key[-6:] }}</strong>
+  <span>{{ "Отозван" if row.revoke else "Активен" }} · Расход {{ row.tokens_used }}</span>
+  <label>Лимит токенов (−1 — безлимит)
+    <input type="number" name="limit" min="-1" value="{{ row.tokens_limits }}" required>
+  </label>
+  <label>Модели через запятую
+    <input name="models" value="{{ row.models_allow | join(', ') }}">
+  </label>
+  {% if secrets %}
+  <label>Секреты
+    <select name="secret_ids" multiple>
+    {% for secret, item in secrets.items() %}
+      <option value="{{ record_id(secret) }}" {% if secret in row.secret_used %}selected{% endif %}>{{ item.disguise }}</option>
+    {% endfor %}
+    </select>
+  </label>
+  {% endif %}
+  <div>
+    <button name="action" value="save">Сохранить</button>
+    {% if not row.revoke %}<button name="action" value="revoke" formnovalidate>Отозвать</button>{% endif %}
+  </div>
+</form>
+{% else %}
+<p>Ключей пока нет.</p>
+{% endfor %}
+{% endblock %}
