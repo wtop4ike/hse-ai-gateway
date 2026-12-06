@@ -1,3 +1,4 @@
+"""Создание схемы базы данных SQLite."""
 
 from __future__ import annotations
 
@@ -7,6 +8,10 @@ from src.config import get_config
 
 
 async def init_db(db_path: str | None = None) -> None:
+    """Создаёт недостающие таблицы при запуске шлюза.
+
+    @param db_path: Путь к SQLite. По умолчанию берётся из конфигурации.
+    """
 
     path = db_path if db_path is not None else get_config()["DB_PATH"]
     async with aiosqlite.connect(path) as db:
@@ -27,6 +32,13 @@ async def init_db(db_path: str | None = None) -> None:
                 last_used TEXT,
                 count_use INTEGER NOT NULL DEFAULT 0,
                 last_used_by TEXT
+            )
+        """)
+        # В одной записи хранится весь набор правил маскировки.
+        await db.execute("""
+            CREATE TABLE IF NOT EXISTS secret_rules (
+                id INTEGER PRIMARY KEY CHECK (id = 1),
+                patterns TEXT NOT NULL
             )
         """)
         await db.commit()
