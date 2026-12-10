@@ -14,6 +14,9 @@ async def init_db(db_path: str | None = None) -> None:
     :raises aiosqlite.DatabaseError: Схема неизвестна или база недоступна.
     :param db_path: Путь к SQLite. По умолчанию берётся из конфигурации.
     :returns: None.
+    """Создаёт недостающие таблицы при запуске шлюза.
+
+    @param db_path: Путь к SQLite. По умолчанию берётся из конфигурации.
     """
 
     path = db_path if db_path is not None else get_config()["DB_PATH"]
@@ -35,10 +38,15 @@ async def init_db(db_path: str | None = None) -> None:
         # В одной записи хранится весь набор правил маскировки.
         await db.execute(
             """
+        """)
+        # В одной записи хранится весь набор правил маскировки.
+        await db.execute("""
             CREATE TABLE IF NOT EXISTS secret_rules (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
                 patterns TEXT NOT NULL
             )
         """
         )
+        await db.commit()
+        """)
         await db.commit()

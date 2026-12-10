@@ -17,6 +17,9 @@ async def _run(sql: str, params: tuple = ()) -> list[aiosqlite.Row]:
     :param sql: SQL-запрос с заполнителями.
     :param params: Значения для подстановки.
     :returns: Строки результата или пустой список.
+    @param sql: SQL-запрос с заполнителями.
+    @param params: Значения для подстановки.
+    @return: Строки результата или пустой список.
     """
     async with aiosqlite.connect(get_required_env("DB_PATH")) as db:
         db.row_factory = aiosqlite.Row
@@ -51,6 +54,18 @@ async def create_key(
             json.dumps(secret_used or []),
         ),
     )
+async def create_key(key: str, *, tokens_limits: int = -1,
+                     models_allow: list[str] | None = None,
+                     secret_used: list[str] | None = None) -> None:
+    """Добавляет клиентский ключ.
+
+    @param key: Значение ключа.
+    @param tokens_limits: Общая квота. C{-1} означает безлимит.
+    @param models_allow: Разрешённые модели.
+    @param secret_used: Идентификаторы привязанных секретов.
+    """
+    await _run("INSERT INTO keys (key, tokens_limits, models_allow, secret_used) VALUES (?,?,?,?)",
+               (key, tokens_limits, json.dumps(models_allow or []), json.dumps(secret_used or [])))
 
 
 async def get_models_allow(key: str) -> list[str]:
@@ -62,6 +77,10 @@ async def get_models_allow(key: str) -> list[str]:
     r = await _run(
         "SELECT models_allow FROM keys WHERE key_id=?", (fingerprint(key),)
     )
+    @param key: Клиентский ключ.
+    @return: Список моделей или пустой список.
+    """
+    r = await _run("SELECT models_allow FROM keys WHERE key=?", (key,))
     return json.loads(r[0][0]) if r else []
 
 
@@ -76,6 +95,10 @@ async def set_models_allow(key: str, models: list[str]) -> None:
         "UPDATE keys SET models_allow=? WHERE key_id=?",
         (json.dumps(models), fingerprint(key)),
     )
+    @param key: Клиентский ключ.
+    @param models: Новый список моделей.
+    """
+    await _run("UPDATE keys SET models_allow=? WHERE key=?", (json.dumps(models), key))
 
 
 async def get_secret_used(key: str) -> list[str]:
@@ -87,6 +110,10 @@ async def get_secret_used(key: str) -> list[str]:
     r = await _run(
         "SELECT secret_used FROM keys WHERE key_id=?", (fingerprint(key),)
     )
+    @param key: Клиентский ключ.
+    @return: Идентификаторы секретов или пустой список.
+    """
+    r = await _run("SELECT secret_used FROM keys WHERE key=?", (key,))
     return json.loads(r[0][0]) if r else []
 
 
@@ -101,6 +128,10 @@ async def set_secret_used(key: str, secrets: list[str]) -> None:
         "UPDATE keys SET secret_used=? WHERE key_id=?",
         (json.dumps(secrets), fingerprint(key)),
     )
+    @param key: Клиентский ключ.
+    @param secrets: Новый список идентификаторов секретов.
+    """
+    await _run("UPDATE keys SET secret_used=? WHERE key=?", (json.dumps(secrets), key))
 
 
 async def set_tokens_limit(key: str, limit: int) -> None:
@@ -114,6 +145,10 @@ async def set_tokens_limit(key: str, limit: int) -> None:
         "UPDATE keys SET tokens_limits=? WHERE key_id=?",
         (limit, fingerprint(key)),
     )
+    @param key: Клиентский ключ.
+    @param limit: Общая квота. C{-1} означает безлимит.
+    """
+    await _run("UPDATE keys SET tokens_limits=? WHERE key=?", (limit, key))
 
 
 async def revoke_key(key: str) -> None:
@@ -123,12 +158,16 @@ async def revoke_key(key: str) -> None:
     :returns: None.
     """
     await revoke_key_by_id(fingerprint(key))
+    @param key: Клиентский ключ.
+    """
+    await _run("UPDATE keys SET revoke=1 WHERE key=?", (key,))
 
 
 async def get_all_keys() -> dict[str, dict[str, Any]]:
     """Читает активные и отозванные ключи для админки.
 
     :returns: Записи БД, индексированные отпечатками SHA-256.
+    @return: Записи БД, индексированные значениями клиентских ключей.
     """
     out = {}
     for row in await _run("SELECT * FROM keys"):
@@ -139,6 +178,9 @@ async def get_all_keys() -> dict[str, dict[str, Any]]:
         out[d["key_id"]] = d
     return out
 
+
+        out[d["key"]] = d
+    return out
 
 async def update_key(
     key: str, limit: int, models: list[str], secrets: list[str]
@@ -178,6 +220,15 @@ async def update_key_by_id(
         "UPDATE keys SET tokens_limits=?, models_allow=?, secret_used=? "
         "WHERE key_id=?",
         (limit, json.dumps(models), json.dumps(secrets), key_id),
+    @param key: Клиентский ключ.
+    @param limit: Общая квота. C{-1} означает безлимит.
+    @param models: Разрешённые модели.
+    @param secrets: Идентификаторы привязанных секретов.
+    """
+    await _run(
+        "UPDATE keys SET tokens_limits=?, models_allow=?, secret_used=? "
+        "WHERE key=?",
+        (limit, json.dumps(models), json.dumps(secrets), key),
     )
 
 
@@ -191,6 +242,13 @@ async def get_active_key(key: str) -> dict[str, Any] | None:
         "SELECT tokens_used, tokens_limits, models_allow FROM keys "
         "WHERE key_id=? AND revoke=0",
         (fingerprint(key),),
+    @param key: Клиентский ключ из заголовка Authorization.
+    @return: Квота, расход и модели или C{None}.
+    """
+    rows = await _run(
+        "SELECT tokens_used, tokens_limits, models_allow FROM keys "
+        "WHERE key=? AND revoke=0",
+        (key,),
     )
     if not rows:
         return None
@@ -209,4 +267,10 @@ async def add_tokens_used(key: str, tokens: int) -> None:
     await _run(
         "UPDATE keys SET tokens_used=tokens_used+? WHERE key_id=?",
         (tokens, fingerprint(key)),
+    @param key: Клиентский ключ.
+    @param tokens: Расход, полученный от провайдера.
+    """
+    await _run(
+        "UPDATE keys SET tokens_used=tokens_used+? WHERE key=?",
+        (tokens, key),
     )
