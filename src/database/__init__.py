@@ -1,3 +1,5 @@
+"""Операции с клиентскими ключами, секретами и схемой SQLite."""
+
 from .init import init_db
 from .keys_dao import (
     create_key,
