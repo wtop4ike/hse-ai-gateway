@@ -24,9 +24,7 @@ async def prepare_keys(db: aiosqlite.Connection) -> None:
     :returns: None.
     :raises aiosqlite.DatabaseError: Схема неизвестна или перенос не удался.
     """
-    columns = {
-        row[1] for row in await db.execute_fetchall("PRAGMA table_info(keys)")
-    }
+    columns = {row[1] for row in await db.execute_fetchall("PRAGMA table_info(keys)")}
     metadata = {
         "tokens_used",
         "tokens_limits",

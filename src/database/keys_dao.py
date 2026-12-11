@@ -59,9 +59,7 @@ async def get_models_allow(key: str) -> list[str]:
     :param key: Клиентский ключ.
     :returns: Список моделей или пустой список.
     """
-    r = await _run(
-        "SELECT models_allow FROM keys WHERE key_id=?", (fingerprint(key),)
-    )
+    r = await _run("SELECT models_allow FROM keys WHERE key_id=?", (fingerprint(key),))
     return json.loads(r[0][0]) if r else []
 
 
@@ -84,9 +82,7 @@ async def get_secret_used(key: str) -> list[str]:
     :param key: Клиентский ключ.
     :returns: Идентификаторы секретов или пустой список.
     """
-    r = await _run(
-        "SELECT secret_used FROM keys WHERE key_id=?", (fingerprint(key),)
-    )
+    r = await _run("SELECT secret_used FROM keys WHERE key_id=?", (fingerprint(key),))
     return json.loads(r[0][0]) if r else []
 
 
