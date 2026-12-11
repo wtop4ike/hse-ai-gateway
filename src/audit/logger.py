@@ -108,9 +108,7 @@ class AuditLogger:
             )
         return event_id
 
-    def log_security_event(
-        self, level, threat_type, source_ip, details
-    ) -> None:
+    def log_security_event(self, level, threat_type, source_ip, details) -> None:
         """Записывает событие безопасности в формате JSON.
 
         :param level: Уровень важности события.
@@ -144,9 +142,7 @@ class AuditLogger:
 
     def close(self) -> None:
         """Освобождает файловые обработчики после остановки приложения."""
-        for logger in (
-            self.audit_logger, self.security_logger, self.system_logger
-        ):
+        for logger in (self.audit_logger, self.security_logger, self.system_logger):
             for handler in list(logger.handlers):
                 logger.removeHandler(handler)
                 handler.close()
