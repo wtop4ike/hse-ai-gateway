@@ -9,15 +9,19 @@ from src.config import get_required_env
 
 
 def _db_path() -> str:
-    """Возвращает путь к SQLite из окружения."""
+    """Читает путь к SQLite.
+
+    :returns: Значение переменной DB_PATH.
+    """
     return get_required_env("DB_PATH")
 
 
 async def use_secret(secret: str, user: str) -> None:
     """Обновляет статистику для существующей записи о секрете.
 
-    @param secret: Идентификатор записи в таблице секретов.
-    @param user: Идентификатор клиента.
+    :param secret: Идентификатор записи в таблице секретов.
+    :param user: Идентификатор клиента.
+    :returns: None.
     """
     now = datetime.now(timezone.utc).isoformat()
 
@@ -35,15 +39,13 @@ async def use_secret(secret: str, user: str) -> None:
         await db.commit()
 
 
-async def register_secret(
-    digest: str, disguise: str, user: str | None
-) -> str:
+async def register_secret(digest: str, disguise: str, user: str | None) -> str:
     """Записывает использование секрета и возвращает его псевдоним.
 
-    @param digest: HMAC-хеш исходного значения.
-    @param disguise: Псевдоним для новой записи.
-    @param user: Идентификатор клиента, если известен.
-    @return: Новый или уже сохранённый псевдоним.
+    :param digest: HMAC-хеш исходного значения.
+    :param disguise: Псевдоним для новой записи.
+    :param user: Идентификатор клиента, если известен.
+    :returns: Новый или уже сохранённый псевдоним.
     """
     now = datetime.now(timezone.utc).isoformat()
     async with aiosqlite.connect(_db_path()) as db:
@@ -69,7 +71,7 @@ async def register_secret(
 async def get_all_secrets() -> dict[str, dict[str, Any]]:
     """Читает записи о секретах для админки.
 
-    @return: Записи БД, индексированные идентификаторами секретов.
+    :returns: Записи БД, индексированные идентификаторами секретов.
     """
     async with aiosqlite.connect(_db_path()) as db:
         db.row_factory = aiosqlite.Row
@@ -79,10 +81,11 @@ async def get_all_secrets() -> dict[str, dict[str, Any]]:
 
     return {row["secret"]: dict(row) for row in rows}
 
+
 async def get_secret_rules() -> str | None:
     """Читает сохранённые правила поиска секретов.
 
-    @return: Текст правил или C{None}, если их ещё не сохраняли.
+    :returns: Текст правил или ``None``, если их ещё не сохраняли.
     """
     async with aiosqlite.connect(_db_path()) as db:
         async with db.execute(
@@ -95,7 +98,8 @@ async def get_secret_rules() -> str | None:
 async def save_secret_rules(patterns: str) -> None:
     """Сохраняет весь набор правил одной операцией.
 
-    @param patterns: Текст с одним регулярным выражением на строку.
+    :param patterns: Текст с одним регулярным выражением на строку.
+    :returns: None.
     """
     async with aiosqlite.connect(_db_path()) as db:
         await db.execute(
