@@ -14,7 +14,7 @@ uvicorn
 # Тесты и проверки в GitHub Actions
 pytest
 pytest-cov
-black
+black==24.10.0
 flake8
 
 # Сборка документации
