@@ -72,20 +72,40 @@ def admin_router(session, generate_api_key):
 
     @router.post("/keys")
     async def issue_key(request: Request):
+        """Выпускает ключ и регистрирует действие администратора.
+
+        :param request: Запрос от действующей административной сессии.
+        :returns: Страница с токеном для однократного копирования.
+        """
         key = await generate_api_key()
         await keys_dao.create_key(key)
+        request.app.state.audit_logger.log_audit_event(
+            "admin", "key_issued", record_id(key)
+        )
         response = await render_keys(request, issued_key=key)
         response.headers["Cache-Control"] = "no-store"
         return response
 
     @router.post("/keys/{key_id}")
     async def edit_key(
+        request: Request,
         key_id: str,
         action: str = Form(),
         limit: int = Form(-1, ge=-1),
         models: str = Form(""),
         secret_ids: list[str] | None = Form(None),
     ):
+        """Сохраняет настройки или отзывает ключ и записывает действие.
+
+        :param request: Запрос от действующей административной сессии.
+        :param key_id: Отпечаток ключа.
+        :param action: Операция сохранения либо отзыва.
+        :param limit: Квота токенов.
+        :param models: Имена моделей через запятую.
+        :param secret_ids: Идентификаторы привязанных секретов.
+        :returns: Перенаправление к списку ключей.
+        :raises HTTPException: Ключ или операция неизвестны.
+        """
         keys = await keys_dao.get_all_keys()
         if key_id not in keys:
             raise HTTPException(404)
@@ -101,6 +121,9 @@ def admin_router(session, generate_api_key):
             )
         else:
             raise HTTPException(400)
+        request.app.state.audit_logger.log_audit_event(
+            "admin", "key_revoked" if action == "revoke" else "key_updated", key_id
+        )
         return RedirectResponse("/admin/keys", status_code=303)
 
     @router.post("/secrets/rules")
