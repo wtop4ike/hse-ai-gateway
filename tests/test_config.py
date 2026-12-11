@@ -1,4 +1,5 @@
 """Тесты для src/config.py. Запуск: pytest -q"""
+
 import pytest
 
 from src import config as cfg

@@ -1,4 +1,5 @@
 """Тесты для src/audit/logger.py (класс AuditLogger). Запуск: pytest -q"""
+
 import json
 from pathlib import Path
 
@@ -16,7 +17,11 @@ def logger(tmp_path):
 
 
 def _read_jsonl(path: Path) -> list[dict]:
-    return [json.loads(l) for l in path.read_text(encoding="utf-8").splitlines() if l.strip()]
+    return [
+        json.loads(l)
+        for l in path.read_text(encoding="utf-8").splitlines()
+        if l.strip()
+    ]
 
 
 def test_first_entry_has_genesis(logger):
