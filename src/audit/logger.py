@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import logging
 import uuid
+from threading import Lock
 from datetime import datetime, timezone
 from pathlib import Path
 
@@ -17,9 +18,10 @@ class AuditLogger:
     def __init__(self, master_key_path, log_dir):
         """Создаёт журналы и загружает ключ подписи.
 
-        @param master_key_path: Путь к файлу ключа.
-        @param log_dir: Каталог журналов.
+        :param master_key_path: Путь к файлу ключа.
+        :param log_dir: Каталог журналов.
         """
+        self._audit_lock = Lock()
         self.master_key_path = Path(master_key_path)
         self.log_dir = Path(log_dir)
         audit_dir = self.log_dir / "audit"
@@ -32,6 +34,8 @@ class AuditLogger:
         self._security_path = security_dir / "security.log"
         self._system_path = system_dir / "system.log"
         master_key_bytes = self.master_key_path.read_bytes()
+        if len(master_key_bytes) != 32:
+            raise ValueError("Ключ аудита должен содержать 32 байта")
         self.chain_manager = HMACChainManager(
             master_key=master_key_bytes,
             log_file=self._audit_path,
@@ -57,10 +61,10 @@ class AuditLogger:
     ) -> logging.Logger:
         """Создаёт файловый логгер с указанным форматом.
 
-        @param name: Имя логгера.
-        @param path: Путь к файлу журнала.
-        @param formatter: Формат записей.
-        @return: Настроенный логгер.
+        :param name: Имя логгера.
+        :param path: Путь к файлу журнала.
+        :param formatter: Формат записей.
+        :returns: Настроенный логгер.
         """
         logger = logging.getLogger(name)
         logger.setLevel(logging.INFO)
@@ -79,11 +83,11 @@ class AuditLogger:
     def log_audit_event(self, actor, action, resource, **extra) -> str:
         """Записывает событие аудита с HMAC-подписью.
 
-        @param actor: Инициатор действия.
-        @param action: Выполненное действие.
-        @param resource: Затронутый ресурс.
-        @param extra: Дополнительные поля события.
-        @return: Идентификатор события.
+        :param actor: Инициатор действия.
+        :param action: Выполненное действие.
+        :param resource: Затронутый ресурс.
+        :param extra: Дополнительные поля события.
+        :returns: Идентификатор события.
         """
         event_id = str(uuid.uuid4())
         timestamp = datetime.now(timezone.utc).isoformat()
@@ -96,11 +100,12 @@ class AuditLogger:
             "resource": resource,
             **extra,
         }
-        signed = self.chain_manager.sign(data)
-
-        self.audit_logger.info(
-            json.dumps(signed, sort_keys=True, ensure_ascii=False)
-        )
+        # Подпись и запись должны сохранять один порядок при обращении из потоков.
+        with self._audit_lock:
+            signed = self.chain_manager.sign(data)
+            self.audit_logger.info(
+                json.dumps(signed, sort_keys=True, ensure_ascii=False)
+            )
         return event_id
 
     def log_security_event(
@@ -108,10 +113,10 @@ class AuditLogger:
     ) -> None:
         """Записывает событие безопасности в формате JSON.
 
-        @param level: Уровень важности события.
-        @param threat_type: Тип угрозы.
-        @param source_ip: IP-адрес источника.
-        @param details: Описание события.
+        :param level: Уровень важности события.
+        :param threat_type: Тип угрозы.
+        :param source_ip: IP-адрес источника.
+        :param details: Описание события.
         """
         record = {
             "timestamp": datetime.now(timezone.utc).isoformat(),
@@ -133,6 +138,15 @@ class AuditLogger:
     def get_audit_log_path(self) -> Path:
         """Возвращает путь к журналу аудита.
 
-        @return: Путь к файлу audit.log.
+        :returns: Путь к файлу audit.log.
         """
         return self._audit_path
+
+    def close(self) -> None:
+        """Освобождает файловые обработчики после остановки приложения."""
+        for logger in (
+            self.audit_logger, self.security_logger, self.system_logger
+        ):
+            for handler in list(logger.handlers):
+                logger.removeHandler(handler)
+                handler.close()

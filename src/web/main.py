@@ -15,6 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
 from ..ai import generate_response
+from ..audit.logger import AuditLogger
 from ..config import get_required_env
 from ..database import keys_dao
 from ..database.connection import init_db
@@ -22,8 +23,26 @@ from .admin import admin_router
 from .admin_session import Session
 
 async def lifespan(app: FastAPI):
-    await init_db(get_required_env("DB_PATH"))
-    yield
+    """Открывает БД и журналы на время работы приложения.
+
+    :param app: Экземпляр FastAPI для хранения логгера.
+    :raises OSError: Файл ключа или каталог журналов недоступен.
+    :raises ValueError: Ключ неверной длины или журнал повреждён.
+    """
+    logger = AuditLogger(
+        get_required_env("MASTER_KEY_PATH"),
+        get_required_env("LOG_DIR", "logs"),
+    )
+    app.state.audit_logger = logger
+    try:
+        await init_db(get_required_env("DB_PATH"))
+        logger.system_logger.info("gateway_started")
+        try:
+            yield
+        finally:
+            logger.system_logger.info("gateway_stopped")
+    finally:
+        logger.close()
 
 
 app = FastAPI(lifespan=asynccontextmanager(lifespan))
@@ -101,12 +120,32 @@ class ChatRequest(BaseModel):
 
 
 async def active_key(
+    request: Request,
     credentials: HTTPAuthorizationCredentials | None = Depends(bearer),
 ):
+    """Проверяет Bearer-токен и регистрирует результат авторизации.
+
+    :param request: HTTP-запрос с контекстом приложения и адресом клиента.
+    :param credentials: Данные Bearer-аутентификации, если переданы.
+    :returns: Исходный токен и настройки действующего ключа.
+    :raises HTTPException: Токен отсутствует, неизвестен или отозван.
+    """
+    logger = request.app.state.audit_logger
     if credentials:
         key = await keys_dao.get_active_key(credentials.credentials)
         if key is not None:
+            logger.log_audit_event(
+                sha256(credentials.credentials.encode()).hexdigest(),
+                "token_accepted",
+                request.url.path,
+            )
             return credentials.credentials, key
+    logger.log_security_event(
+        "WARNING",
+        "invalid_api_key",
+        request.client.host if request.client else None,
+        "Клиентский ключ не прошёл проверку",
+    )
     raise HTTPException(
         401, "Invalid API key", headers={"WWW-Authenticate": "Bearer"}
     )
@@ -116,7 +155,7 @@ async def active_key(
 async def health():
     """Возвращает статус HTTP-приложения.
 
-    @return: Объект со статусом C{ok}.
+    :returns: Объект со статусом ``ok``.
     """
     return {"status": "ok"}
 
@@ -125,8 +164,8 @@ async def health():
 async def models(auth=Depends(active_key)):
     """Возвращает список моделей, доступных клиентскому ключу.
 
-    @param auth: Bearer-ключ и его настройки из БД.
-    @return: Список моделей в OpenAI-совместимом формате.
+    :param auth: Bearer-ключ и его настройки из БД.
+    :returns: Список моделей в OpenAI-совместимом формате.
     """
     _, key = auth
     return {
@@ -146,9 +185,9 @@ def sse(data: dict) -> str:
 async def chat_completions(request: Request, auth=Depends(active_key)):
     """Принимает текстовые сообщения и вызывает модель.
 
-    @param request: JSON-запрос с моделью и сообщениями.
-    @param auth: Bearer-ключ и его настройки из БД.
-    @return: JSON с ответом модели или SSE-поток.
+    :param request: JSON-запрос с моделью и сообщениями.
+    :param auth: Bearer-ключ и его настройки из БД.
+    :returns: JSON с ответом модели или SSE-поток.
     """
     content_type = request.headers.get("content-type", "").partition(";")[0]
     if content_type.strip().lower() != "application/json":
